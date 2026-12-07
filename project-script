@@ -1,103 +1,198 @@
 #!/bin/bash
 
-while true; do
-  OPTION=$(whiptail --title "Main Menu" --menu "Choose an option" 20 50 12 \
-  "1" "Add User" \
-  "2" "Modify User" \
-  "3" "Delete User" \
-  "4" "List Users" \
-  "5" "Add Group" \
-  "6" "Delete Group" \
-  "7" "List Groups" \
-  "8" "Change Password" \
-  "9" "About" \
-  "10" "Exit" 3>&1 1>&2 2>&3)
+# LinuxUserConsole - manage Linux users and groups from a Whiptail menu.
+# Run as root.
 
-  case $OPTION in
-    1)
-      USERNAME=$(whiptail --inputbox "Enter the username to add:" 8 39 --title "Add User" 3>&1 1>&2 2>&3)
-      PASSWORD=$(whiptail --passwordbox "Enter the password for $USERNAME:" 8 39 --title "Set Password" 3>&1 1>&2 2>&3)
-      
-      if id "$USERNAME" &>/dev/null; then
-        whiptail --msgbox "User $USERNAME already exists!" 8 39 --title "Error"
-      else
-        useradd "$USERNAME"
-        echo "$USERNAME:$PASSWORD" | chpasswd
-        whiptail --msgbox "User $USERNAME added successfully!" 8 39 --title "Success"
-      fi
-      ;;
-      
-    2)
-      USERNAME=$(whiptail --inputbox "Enter the username to modify:" 8 39 --title "Modify User" 3>&1 1>&2 2>&3)
-      if id "$USERNAME" &>/dev/null; then
-        chage -l "$USERNAME"
-        whiptail --msgbox "User $USERNAME modified successfully!" 8 39 --title "Success"
-      else
-        whiptail --msgbox "User $USERNAME does not exist!" 8 39 --title "Error"
-      fi
-      ;;
-      
-    3)
-      USERNAME=$(whiptail --inputbox "Enter the username to delete:" 8 39 --title "Delete User" 3>&1 1>&2 2>&3)
-      if id "$USERNAME" &>/dev/null; then
-        userdel "$USERNAME"
-        whiptail --msgbox "User $USERNAME deleted successfully!" 8 39 --title "Success"
-      else
-        whiptail --msgbox "User $USERNAME does not exist!" 8 39 --title "Error"
-      fi
-      ;;
-      
-    4)
-      USERS=$(getent passwd | cut -d: -f1)
-      whiptail --scrolltext --title "List Users" --msgbox "List of users:\n\n$USERS" 20 70
-      ;;
-      
-    5)
-      GROUPNAME=$(whiptail --inputbox "Enter the group name to add:" 8 39 --title "Add Group" 3>&1 1>&2 2>&3)
-      if getent group "$GROUPNAME" &>/dev/null; then
-        whiptail --msgbox "Group $GROUPNAME already exists!" 8 39 --title "Error"
-      else
-        groupadd "$GROUPNAME"
-        whiptail --msgbox "Group $GROUPNAME added successfully!" 8 39 --title "Success"
-      fi
-      ;;
-      
-    6)
-      GROUPNAME=$(whiptail --inputbox "Enter the group name to delete:" 8 39 --title "Delete Group" 3>&1 1>&2 2>&3)
-      if getent group "$GROUPNAME" &>/dev/null; then
-        groupdel "$GROUPNAME"
-        whiptail --msgbox "Group $GROUPNAME deleted successfully!" 8 39 --title "Success"
-      else
-        whiptail --msgbox "Group $GROUPNAME does not exist!" 8 39 --title "Error"
-      fi
-      ;;
-      
-    7)
-      GROUPS=$(getent group | cut -d: -f1)
-      whiptail --msgbox "List of groups:\n$GROUPS" 20 50 --title "List Groups"
-      ;;
-      
-    8)
-      USERNAME=$(whiptail --inputbox "Enter the username to change the password:" 8 39 --title "Change Password" 3>&1 1>&2 2>&3)
-      if id "$USERNAME" &>/dev/null; then
-        PASSWORD=$(whiptail --passwordbox "Enter the new password for $USERNAME:" 8 39 --title "Set Password" 3>&1 1>&2 2>&3)
-        echo "$USERNAME:$PASSWORD" | chpasswd
-        whiptail --msgbox "Password for $USERNAME changed successfully!" 8 39 --title "Success"
-      else
-        whiptail --msgbox "User $USERNAME does not exist!" 8 39 --title "Error"
-      fi
-      ;;
-      
-    9)
-      whiptail --msgbox "This is a user and group management script." 8 39 --title "About"
-      ;;
-      
-    10)
-      break
-      ;;
-      
-    *)
-      whiptail --msgbox "Invalid option. Please try again." 8 39 --title "Error"
-      ;;
-  esac
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run this script as root." >&2
+  exit 1
+fi
+
+if ! command -v whiptail >/dev/null 2>&1; then
+  echo "whiptail is required. Install the newt package first." >&2
+  exit 1
+fi
+
+user_exists() { id "$1" &>/dev/null; }
+group_exists() { getent group "$1" &>/dev/null; }
+
+while true; do
+ OPTION=$(whiptail --title "Main Menu" --menu "Choose an option" 20 50 12 \
+ "1" "Add User" \
+ "2" "Modify User" \
+ "3" "Delete User" \
+ "4" "List Users" \
+ "5" "Add Group" \
+ "6" "Delete Group" \
+ "7" "List Groups" \
+ "8" "Change Password" \
+ "9" "About" \
+ "10" "Exit" 3>&1 1>&2 2>&3)
+
+ case $OPTION in
+ 1)
+ USERNAME=$(whiptail --inputbox "Enter the username to add:" 8 39 --title "Add User" 3>&1 1>&2 2>&3) || continue
+ PASSWORD=$(whiptail --passwordbox "Enter the password for $USERNAME:" 8 39 --title "Set Password" 3>&1 1>&2 2>&3) || continue
+
+ if user_exists "$USERNAME"; then
+ whiptail --msgbox "User $USERNAME already exists!" 8 39 --title "Error"
+ else
+ useradd "$USERNAME"
+ echo "$USERNAME:$PASSWORD" | chpasswd
+ whiptail --msgbox "User $USERNAME added successfully!" 8 39 --title "Success"
+ fi
+ ;;
+
+ 2)
+ USERNAME=$(whiptail --inputbox "Enter the username to modify:" 8 39 --title "Modify User" 3>&1 1>&2 2>&3) || continue
+ if user_exists "$USERNAME"; then
+ ACTION=$(whiptail --title "Modify User: $USERNAME" --menu "What do you want to change?" 18 60 7 \
+ "1" "Change login shell" \
+ "2" "Add to a group" \
+ "3" "Remove from a group" \
+ "4" "Lock the account" \
+ "5" "Unlock the account" \
+ "6" "Set account expiry date" \
+ "7" "Show account details" 3>&1 1>&2 2>&3) || continue
+
+ case $ACTION in
+ 1)
+ NEW_SHELL=$(whiptail --inputbox "New login shell for $USERNAME:" 8 60 "/bin/bash" --title "Change Shell" 3>&1 1>&2 2>&3) || continue
+ if [ -z "$NEW_SHELL" ]; then
+ continue
+ fi
+ if ! grep -qx "$NEW_SHELL" /etc/shells 2>/dev/null; then
+ whiptail --msgbox "$NEW_SHELL is not listed in /etc/shells. Nothing changed." 8 60 --title "Error"
+ elif usermod -s "$NEW_SHELL" "$USERNAME"; then
+ whiptail --msgbox "Shell for $USERNAME changed to $NEW_SHELL." 8 60 --title "Success"
+ else
+ whiptail --msgbox "Could not change the shell for $USERNAME." 8 60 --title "Error"
+ fi
+ ;;
+ 2)
+ GROUPNAME=$(whiptail --inputbox "Group to add $USERNAME to:" 8 60 --title "Add to Group" 3>&1 1>&2 2>&3) || continue
+ if [ -z "$GROUPNAME" ]; then
+ continue
+ fi
+ if ! group_exists "$GROUPNAME"; then
+ whiptail --msgbox "Group $GROUPNAME does not exist." 8 60 --title "Error"
+ elif usermod -aG "$GROUPNAME" "$USERNAME"; then
+ whiptail --msgbox "$USERNAME added to group $GROUPNAME." 8 60 --title "Success"
+ else
+ whiptail --msgbox "Could not add $USERNAME to $GROUPNAME." 8 60 --title "Error"
+ fi
+ ;;
+ 3)
+ GROUPNAME=$(whiptail --inputbox "Group to remove $USERNAME from:" 8 60 --title "Remove from Group" 3>&1 1>&2 2>&3) || continue
+ if [ -z "$GROUPNAME" ]; then
+ continue
+ fi
+ if ! id -nG "$USERNAME" | tr ' ' '\n' | grep -qx "$GROUPNAME"; then
+ whiptail --msgbox "$USERNAME is not a member of $GROUPNAME." 8 60 --title "Error"
+ elif gpasswd -d "$USERNAME" "$GROUPNAME"; then
+ whiptail --msgbox "$USERNAME removed from group $GROUPNAME." 8 60 --title "Success"
+ else
+ whiptail --msgbox "Could not remove $USERNAME from $GROUPNAME." 8 60 --title "Error"
+ fi
+ ;;
+ 4)
+ if usermod -L "$USERNAME"; then
+ whiptail --msgbox "Account $USERNAME locked." 8 60 --title "Success"
+ else
+ whiptail --msgbox "Could not lock $USERNAME." 8 60 --title "Error"
+ fi
+ ;;
+ 5)
+ if usermod -U "$USERNAME"; then
+ whiptail --msgbox "Account $USERNAME unlocked." 8 60 --title "Success"
+ else
+ whiptail --msgbox "Could not unlock $USERNAME. An account with no password cannot be unlocked." 8 60 --title "Error"
+ fi
+ ;;
+ 6)
+ EXPIRY=$(whiptail --inputbox "Expiry date for $USERNAME (YYYY-MM-DD).\nUse 1970-01-01 to remove an expiry:" 9 60 --title "Set Expiry" 3>&1 1>&2 2>&3) || continue
+ if [ -z "$EXPIRY" ]; then
+ continue
+ fi
+ if ! date -d "$EXPIRY" +%Y-%m-%d >/dev/null 2>&1; then
+ whiptail --msgbox "$EXPIRY is not a valid date. Use YYYY-MM-DD." 8 60 --title "Error"
+ elif chage -E "$EXPIRY" "$USERNAME"; then
+ whiptail --msgbox "Expiry date for $USERNAME set to $EXPIRY." 8 60 --title "Success"
+ else
+ whiptail --msgbox "Could not set the expiry date for $USERNAME." 8 60 --title "Error"
+ fi
+ ;;
+ 7)
+ DETAILS=$(id "$USERNAME"; echo; chage -l "$USERNAME")
+ whiptail --scrolltext --msgbox "$DETAILS" 25 80 --title "Account Details: $USERNAME"
+ ;;
+ esac
+ else
+ whiptail --msgbox "User $USERNAME does not exist!" 8 39 --title "Error"
+ fi
+ ;;
+
+ 3)
+ USERNAME=$(whiptail --inputbox "Enter the username to delete:" 8 39 --title "Delete User" 3>&1 1>&2 2>&3) || continue
+ if user_exists "$USERNAME"; then
+ userdel "$USERNAME"
+ whiptail --msgbox "User $USERNAME deleted successfully!" 8 39 --title "Success"
+ else
+ whiptail --msgbox "User $USERNAME does not exist!" 8 39 --title "Error"
+ fi
+ ;;
+
+ 4)
+ USERS=$(getent passwd | cut -d: -f1)
+ whiptail --scrolltext --title "List Users" --msgbox "List of users:\n\n$USERS" 20 70
+ ;;
+
+ 5)
+ GROUPNAME=$(whiptail --inputbox "Enter the group name to add:" 8 39 --title "Add Group" 3>&1 1>&2 2>&3) || continue
+ if group_exists "$GROUPNAME"; then
+ whiptail --msgbox "Group $GROUPNAME already exists!" 8 39 --title "Error"
+ else
+ groupadd "$GROUPNAME"
+ whiptail --msgbox "Group $GROUPNAME added successfully!" 8 39 --title "Success"
+ fi
+ ;;
+
+ 6)
+ GROUPNAME=$(whiptail --inputbox "Enter the group name to delete:" 8 39 --title "Delete Group" 3>&1 1>&2 2>&3) || continue
+ if group_exists "$GROUPNAME"; then
+ groupdel "$GROUPNAME"
+ whiptail --msgbox "Group $GROUPNAME deleted successfully!" 8 39 --title "Success"
+ else
+ whiptail --msgbox "Group $GROUPNAME does not exist!" 8 39 --title "Error"
+ fi
+ ;;
+
+ 7)
+ GROUPS=$(getent group | cut -d: -f1)
+ whiptail --msgbox "List of groups:\n$GROUPS" 20 50 --title "List Groups"
+ ;;
+
+ 8)
+ USERNAME=$(whiptail --inputbox "Enter the username to change the password:" 8 39 --title "Change Password" 3>&1 1>&2 2>&3) || continue
+ if user_exists "$USERNAME"; then
+ PASSWORD=$(whiptail --passwordbox "Enter the new password for $USERNAME:" 8 39 --title "Set Password" 3>&1 1>&2 2>&3) || continue
+ echo "$USERNAME:$PASSWORD" | chpasswd
+ whiptail --msgbox "Password for $USERNAME changed successfully!" 8 39 --title "Success"
+ else
+ whiptail --msgbox "User $USERNAME does not exist!" 8 39 --title "Error"
+ fi
+ ;;
+
+ 9)
+ whiptail --msgbox "This is a user and group management script." 8 39 --title "About"
+ ;;
+
+ 10)
+ break
+ ;;
+
+ *)
+ whiptail --msgbox "Invalid option. Please try again." 8 39 --title "Error"
+ ;;
+ esac
 done
